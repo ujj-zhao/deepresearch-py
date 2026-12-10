@@ -4,7 +4,7 @@
 - 模板消息（本文件的 planner.md，渲染占位符后作为 system 消息）
 - 用户 query 作为独立的 human 消息追加（原版不是模板占位符！）
 - BeanOutputConverter<Plan> ≈ with_structured_output(ResearchPlan)
-M1 暂不实现：短用户角色记忆、背景调查消息、反馈消息、RAG 消息（M2/M3 再补）。
+M1 暂不实现：短用户角色记忆、背景调查消息、RAG 消息（M2/M3 再补）。
 """
 
 from datetime import date
@@ -35,11 +35,18 @@ def planner(state: ResearchState) -> dict:
         .replace("{{ locale }}", _LOCALE)
     )
 
+    messages = [SystemMessage(content=system_prompt), HumanMessage(content=query)]
+    # 人工驳回后重规划：把上一版意见作为追加消息塞进上下文（FR-6）
+    if feedback := state.get("feedback_content"):
+        messages.append(
+            HumanMessage(content=f"用户对上版计划的驳回意见，请据此重写计划：\n{feedback}")
+        )
+
     # DeepSeek 不支持 json_schema 型 response_format，须走 function_calling（工具调用）
     llm = get_model("planner").with_structured_output(ResearchPlan, method="function_calling")
     plan: ResearchPlan | None = None
     for _ in range(3):  # 实测 DeepSeek 偶发返回空 tool_calls → parsed 为 None，重试兜底
-        plan = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=query)])
+        plan = llm.invoke(messages)
         if plan is not None:
             break
     if plan is None:

@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "deepresearch-ai"
     DEBUG: bool = True
 
-    # Postgres（P3 RAG 阶段启用 pgvector 扩展）
+    # Postgres（P4 checkpoint 落库启用；P3 检索已改 ES 单引擎）
     POSTGRES_HOST: str = "127.0.0.1"
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str = "deepresearch"
@@ -40,9 +40,9 @@ class Settings(BaseSettings):
     # 研究参数（对应 Java 版 DeepResearchProperties，见架构文档 §9）
     MAX_ITERATIONS: int = 50      # 图执行最大迭代（反死循环兜底）
     MAX_STEP_NUM: int = 3         # 单计划最大步骤数
+    RESEARCH_CONCURRENCY: int = 4  # researcher 并发上限（P3；对齐 Java 版 4 个 researcher，防限流）
 
-    # MODEL
-    DEEPSEEK_API_KEY: str = ""
+    # MODEL（OpenAI 兼容端点，当前走千问 token-plan；base/key 只放 .env）
     LLM_API_KEY: str = ""
     LLM_API_BASE: str = ""
     LLM_API_VERSION: str = ""
@@ -50,6 +50,19 @@ class Settings(BaseSettings):
 
     MAX_PLAN_ITERATIONS: int = 3  # 计划迭代上限（PRD 6.1；原版默认 1，放宽支持多轮驳回）
     CHECKPOINT_DB: str = "checkpoints.sqlite"  # 检查点文件路径；空串 → MemorySaver（不落盘）
+
+    # ES
+    ES_URL: str = "http://127.0.0.1:9200"
+    ES_INDEX: str = "kb_chunks"
+    ES_TIMEOUT: int = 60  # 秒
+
+    EMBEDDING_PROVIDER: str = "dashscope"
+    EMBEDDING_API_BASE: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    EMBEDDING_API_MODEL: str = "qwen3.7-text-embedding-flash"
+    EMBEDDING_API_KEY: str = ""  # 真实 key 只放 .env（已 gitignore），绝不进源码
+    EMBEDDING_API_DIM: int = 1024  #（v4 默认 1024）
+
+    KB_TOP_K: int = 5  # 检索时返回的 top-k 点数
 
 
 settings = Settings()

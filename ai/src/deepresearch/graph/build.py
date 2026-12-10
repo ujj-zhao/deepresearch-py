@@ -8,6 +8,7 @@ checkpointer 由调用方注入（存哪是 CLI/测试的策略，组装不关�
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
 from deepresearch.domain.state import ResearchState
 from deepresearch.graph.edges import (
@@ -22,13 +23,14 @@ from deepresearch.graph.nodes.researcher import researcher
 
 # 三条条件边共用的 path_map：路由函数返回值必须落在这些键里
 _ROUTE = {
+    "planner": "planner",
     "researcher": "researcher",
     "reporter": "reporter",
     "human_feedback": "human_feedback",
 }
 
 
-def build_graph(checkpointer: BaseCheckpointSaver | None = None):
+def build_graph(checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:
     """组装并编译 M2 图，返回可 invoke/astream 的编译产物（供 CLI 与测试用）。"""
     builder = StateGraph(ResearchState)
     builder.add_node("planner", planner)

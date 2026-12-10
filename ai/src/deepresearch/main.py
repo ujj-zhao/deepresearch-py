@@ -5,13 +5,26 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from deepresearch.api.v1.router import router as v1_router
+from deepresearch.core.checkpoint import get_async_checkpointer
 from deepresearch.core.config import settings
+from deepresearch.core.es import get_es
+from deepresearch.service import runtime
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """应用生命周期。P1 阶段在此初始化图运行时 / 检查点器等资源。"""
-    yield
+    """启动时编译图单例（checkpointer 在此注入——策略归调用方，见 build.py 约定）。
+
+    必须用异步工厂：graph.astream（async 执行）配同步 SqliteSaver 会直接报
+    "The SqliteSaver does not support async methods"（实测）。
+    ES 客户端是 lru_cache 单例，退出时显式关连接池（与 kb_smoke 的 finally 同款）。
+    """
+    async with get_async_checkpointer(settings.CHECKPOINT_DB) as checkpointer:
+        runtime.init_graph(checkpointer)
+        try:
+            yield
+        finally:
+            await get_es().close()
 
 
 app = FastAPI(

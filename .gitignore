@@ -32,6 +32,11 @@ dist/
 *.db
 *.sqlite
 *.sqlite3
+*.sqlite-shm
+*.sqlite-wal
 *.log
 
-docs/
+# 仅忽略仓库根 docs/（生成物）；子项目文档（ai/docs 等）必须进 git
+/docs/
+checkpoint.db
+checkpoint.sqlite3

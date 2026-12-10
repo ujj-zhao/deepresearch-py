@@ -7,29 +7,14 @@ DeepSeek 的 API Key 从 ``ai/.env`` 中的 ``DEEPSEEK_API_KEY`` 读取。
 导致 ``import langchain`` 解析到脚本自身而报 "not a package"。
 """
 
-from ast import arg
-from pathlib import Path
 from dataclasses import dataclass
-from typing import Literal, Callable, Any, Union
-from langgraph.types import Command
-from urllib import response
+from pathlib import Path
 
 from dotenv import load_dotenv
-from langchain_openai.chat_models.base import ChatOpenAI
-from pydantic import BaseModel, Field
-from langchain.agents import AgentState,create_agent
+from langchain.agents import AgentState, create_agent
+from langchain.agents.middleware import ModelRequest, after_model, before_model, dynamic_prompt
 from langchain.chat_models import init_chat_model
-from langchain_core.tools import tool
-from langgraph.prebuilt import ToolRuntime
 from langgraph.runtime import Runtime
-from langgraph.graph.message import REMOVE_ALL_MESSAGES
-from langchain_core.utils.uuid import uuid7
-from langchain_core.runnables import RunnableConfig, RunnableLambda
-from langgraph.checkpoint.memory import InMemorySaver
-from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage
-from langchain_core.load import dumpd, load
-from langchain.agents.middleware import wrap_model_call, ModelRequest, ModelResponse, AgentMiddleware, ToolCallRequest, before_model, after_model, SummarizationMiddleware, dynamic_prompt,PIIMiddleware
-from langchain.agents.structured_output import ToolStrategy
 
 # 把 ai/.env 载入环境变量（脚本在 ai/scripts/ 下，向上两级到 ai/）
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
