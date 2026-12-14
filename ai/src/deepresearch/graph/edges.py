@@ -9,6 +9,11 @@
 from deepresearch.domain.state import ResearchState
 
 
+def after_coordinator(state: ResearchState) -> str:
+    """coordinator 出口：chat 直答已写 final_report → END；research/缺席/降级 → planner。"""
+    return "end" if state.get("intent") == "chat" else "planner"
+
+
 def after_planner(state: ResearchState) -> str:
     """planner 出口：上下文已足够 → reporter 直接成稿（跳过研究，原版同款捷径）；
     否则 → researcher。plan 缺失时交给 reporter 兜底，不 raise（对照原版闸门：error 也放行）。
@@ -44,3 +49,8 @@ def after_human_feedback(state: ResearchState) -> str:
     if state.get("feedback_content"):
         return "planner"
     return "researcher"
+
+
+def after_quality_check(state: ResearchState) -> str:
+    """质检出口：达标/强放行/键缺席（fail-open）→ END；不达标且已写补研步骤 → researcher。"""
+    return "end" if state.get("quality_passed", True) else "researcher"

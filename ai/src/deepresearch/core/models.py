@@ -1,4 +1,5 @@
 """读取模型文件映射"""
+
 import json
 from pathlib import Path
 
@@ -10,9 +11,16 @@ MODEL_DIR = Path(__file__).resolve().parents[3]
 
 class ModelSpec(BaseModel):
     """模型规格"""
+
     name: str = Field(description="模型名称")
     model_name: str = Field(description="模型 API 名称")
     temperature: float = Field(description="模型温度")
+    # 混合思考模型（如 qwen3.6-flash）默认开 thinking，而 thinking 模式禁止强制
+    # tool_choice（with_structured_output 的 function_calling 依赖它）→ 400，须显式关闭
+    enable_thinking: bool | None = Field(
+        default=None, description="思考模式开关；None 表示不传该参数"
+    )
+
 
 def load_model_registry() -> dict[str, ModelSpec]:
     """加载模型注册表。

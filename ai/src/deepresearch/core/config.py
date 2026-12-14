@@ -38,8 +38,8 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS512"
 
     # 研究参数（对应 Java 版 DeepResearchProperties，见架构文档 §9）
-    MAX_ITERATIONS: int = 50      # 图执行最大迭代（反死循环兜底）
-    MAX_STEP_NUM: int = 3         # 单计划最大步骤数
+    MAX_ITERATIONS: int = 50  # 图执行最大迭代（反死循环兜底）
+    MAX_STEP_NUM: int = 3  # 单计划最大步骤数
     RESEARCH_CONCURRENCY: int = 4  # researcher 并发上限（P3；对齐 Java 版 4 个 researcher，防限流）
 
     # MODEL（OpenAI 兼容端点，当前走千问 token-plan；base/key 只放 .env）
@@ -60,9 +60,23 @@ class Settings(BaseSettings):
     EMBEDDING_API_BASE: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     EMBEDDING_API_MODEL: str = "qwen3.7-text-embedding-flash"
     EMBEDDING_API_KEY: str = ""  # 真实 key 只放 .env（已 gitignore），绝不进源码
-    EMBEDDING_API_DIM: int = 1024  #（v4 默认 1024）
+    EMBEDDING_API_DIM: int = 1024  # （v4 默认 1024）
 
     KB_TOP_K: int = 5  # 检索时返回的 top-k 点数
+    ENABLE_KB: bool = True  # KB 总开关（P4 决策闸：关闭 → 所有步骤跳过 KB 路）
+
+    # IQS 联网搜索（P3 接真引擎）；真实 key 只放 .env（已 gitignore），绝不进源码
+    IQS_API_KEY: str = ""
+    IQS_API_URL: str = "https://cloud-iqs.aliyuncs.com/search/unified"
+    IQS_ENGINE_TYPE: str = "Generic"  # Generic 标准版；CNLiteBasic 极速版更便宜
+    IQS_NUM_RESULTS: int = 5
+    IQS_TIMEOUT: int = 10
+
+    SEARCH_WEIGHT_THRESHOLD: float = 0.0
+
+    REFLECTION_MAX_ATTEMPTS: int = 2  # 步骤级反思补检索次数上限（对照原版 reflection.max-attempts）
+
+    MAX_QUALITY_ROUNDS: int = 3  # 报告级质检补研轮次上限（到顶强制放行，防死循环）
 
 
 settings = Settings()

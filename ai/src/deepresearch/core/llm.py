@@ -24,9 +24,15 @@ def get_model(name: str) -> ChatOpenAI:
         raise RuntimeError("LLM_API_KEY / LLM_API_BASE 未配置：检查 ai/.env 后重启服务")
     models = load_model_registry()
     spec = models[name]
+    extra = (
+        {"extra_body": {"enable_thinking": spec.enable_thinking}}
+        if spec.enable_thinking is not None
+        else {}
+    )
     return ChatOpenAI(
         model=spec.model_name,
         api_key=settings.LLM_API_KEY,
         base_url=settings.LLM_API_BASE,
         temperature=spec.temperature,
+        **extra,
     )

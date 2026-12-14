@@ -1,5 +1,7 @@
 """API 请求模型（Pydantic，FastAPI 自动校验并生成 OpenAPI 文档）。"""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -43,3 +45,17 @@ class IngestResponse(BaseModel):
     source: str
 
 
+class CoordinatorDecision(BaseModel):
+    intent: Literal["chat", "research"] = Field(description="寒暄闲聊=chat，需要检索研究=research")
+    reply: str = Field(default="", description="intent=chat 时的直接回复；research 时留空")
+
+
+class StepReflection(BaseModel):
+    sufficient: bool = Field(description="现有信息是否足以支撑本步骤结论")
+    gaps: str = Field(default="", description="不足时：缺什么")
+    follow_up_query: str = Field(default="", description="不足时：补检索查询")
+
+class QualityVerdict(BaseModel):
+    passed: bool = Field(description="报告是否达标：覆盖研究问题、有引用、结构完整")
+    issues: str = Field(default="", description="不达标时：具体问题")
+    gap_queries: list[str] = Field(default_factory=list, description="不达标时：补研查询列表")

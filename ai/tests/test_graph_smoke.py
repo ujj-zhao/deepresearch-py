@@ -13,11 +13,15 @@ import asyncio
 
 from langchain_core.messages import AIMessage
 
+from deepresearch.core.config import settings
 from deepresearch.domain.plan import ResearchPlan, ResearchStep
 from deepresearch.graph.build import build_graph
+from deepresearch.graph.nodes import coordinator as coordinator_mod
 from deepresearch.graph.nodes import planner as planner_mod
+from deepresearch.graph.nodes import quality_check as qc_mod
 from deepresearch.graph.nodes import reporter as reporter_mod
 from deepresearch.graph.nodes import researcher as researcher_mod
+from deepresearch.service.schemas import CoordinatorDecision, QualityVerdict
 
 
 class FakePlanner:
@@ -65,6 +69,17 @@ class BoomReporter(FakeReporter):
         raise RuntimeError("成稿 LLM 挂了")
 
 
+class CountingReporter(FakeReporter):
+    """计数 reporter：质检回环用例断言成稿次数。"""
+
+    def __init__(self):
+        self.calls = 0
+
+    def invoke(self, messages):
+        self.calls += 1
+        return super().invoke(messages)
+
+
 def _make_plan(enough: bool = False) -> ResearchPlan:
     return ResearchPlan(
         title="LangGraph 调研",
@@ -73,8 +88,10 @@ def _make_plan(enough: bool = False) -> ResearchPlan:
         steps=[
             ResearchStep(title="技术背景", description="d1", need_web_search=True),
             ResearchStep(
-                title="汇总结论", description="d2",
-                step_type="processing", need_web_search=False,
+                title="汇总结论",
+                description="d2",
+                step_type="processing",
+                need_web_search=False,
             ),
         ],
     )
@@ -124,10 +141,70 @@ def test_step_failure_does_not_break_graph(monkeypatch):
 
     reporter 也用 Boom：failed 素材走 LLM 路径时断言不到拼接特征（FAILED/ERROR）。
     """
-    out, _ = _run(
-        monkeypatch, _make_plan(), researcher=BoomResearcher(), reporter=BoomReporter()
-    )
+    out, _ = _run(monkeypatch, _make_plan(), researcher=BoomResearcher(), reporter=BoomReporter())
     assert [s.execution_status for s in out["current_plan"].steps] == ["failed", "failed"]
     assert out["final_report"].startswith("# LangGraph 调研")
     assert "FAILED" in out["final_report"]
     assert "ERROR:" in out["final_report"]
+
+
+def test_chat_short_circuits_pipeline(monkeypatch):
+    """P4 分诊：chat 直答写 final_report 直达 END，流水线节点零调用、零检索记账。
+
+    覆盖 conftest 的默认 research 假 coordinator（后设置的 monkeypatch 生效）。
+    """
+
+    class ChatChain:
+        def invoke(self, messages):
+            return CoordinatorDecision(intent="chat", reply="你好！我是深度研究助手。")
+
+    class ChatModel:
+        def with_structured_output(self, schema, **kwargs):
+            return ChatChain()
+
+    monkeypatch.setattr(coordinator_mod, "get_model", lambda name: ChatModel())
+    out, researcher = _run(monkeypatch, _make_plan())
+
+    assert out["final_report"] == "你好！我是深度研究助手。"
+    assert researcher.calls == 0  # planner 的假模型也没被调（计划未生成）
+    assert "current_plan" not in out
+    assert out.get("research_results", []) == []
+    assert out.get("site_information", []) == []
+
+
+# ── P4 报告级质检回环 ───────────────────────────────────────────────
+
+
+def test_quality_loop_researches_and_rereports(monkeypatch):
+    """全回环：首轮不达标 → 补研步骤被执行 → 重成稿 → 二轮达标 → END。"""
+    verdicts = iter(
+        [
+            QualityVerdict(passed=False, issues="缺X", gap_queries=["补充方向"]),
+            QualityVerdict(passed=True),
+        ]
+    )
+    monkeypatch.setattr(qc_mod, "_judge_safe", lambda state: next(verdicts))
+
+    reporter = CountingReporter()
+    out, researcher = _run(monkeypatch, _make_plan(), reporter=reporter)
+
+    assert reporter.calls == 2  # 重成稿一次
+    assert researcher.calls == 3  # 初始 2 步 + 补研 1 步
+    assert any(r["title"] == "补研：补充方向" for r in out["research_results"])
+    assert out["final_report"] == "LLM成稿"
+    assert out["quality_passed"] is True
+
+
+def test_quality_loop_bounded_by_max_rounds(monkeypatch):
+    """死循环回归位：裁判恒不达标 → 必在 1+MAX_QUALITY_ROUNDS 次成稿后强制放行终止。"""
+    monkeypatch.setattr(
+        qc_mod,
+        "_judge_safe",
+        lambda state: QualityVerdict(passed=False, gap_queries=["补"]),
+    )
+    reporter = CountingReporter()
+    out, _ = _run(monkeypatch, _make_plan(), reporter=reporter)
+
+    assert reporter.calls == 1 + settings.MAX_QUALITY_ROUNDS
+    assert out["quality_passed"] is True  # 强放行
+    assert out["final_report"] == "LLM成稿"

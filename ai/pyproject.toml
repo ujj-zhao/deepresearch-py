@@ -19,12 +19,13 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "elasticsearch[async]>=8.16.1,<9",
     "langchain-text-splitters>=1.1.3",
+    "httpx>=0.28.1",
 ]
 
 # 依赖按路线图分阶段引入，避免骨架期依赖树过重：
 #   P1 最小图核心   -> langgraph、langchain-core
 #   P2 流式+人机协同 -> langgraph-checkpoint（SSE 用 FastAPI 自带 StreamingResponse）
-#   P3 并行+RAG     -> elasticsearch[async]（ES 单引擎；redis 延后）
+#   P3 并行+RAG     -> elasticsearch[async]（ES 单引擎；redis 延后）、httpx（IQS 真引擎）
 #   P4 生产化       -> langfuse 或 opentelemetry-sdk
 
 [project.scripts]

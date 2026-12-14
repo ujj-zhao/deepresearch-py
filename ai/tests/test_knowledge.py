@@ -4,26 +4,38 @@
 monkeypatch 必须打 knowledge 命名空间里的名字，打 core.es 原名无效。
 """
 
+import asyncio
 import hashlib
 
 import pytest
 
+from deepresearch.core.config import settings
 from deepresearch.core.embedding import FakeEmbedder
 from deepresearch.service import knowledge
 
 # conftest 的 autouse 默认把 hybrid_search 换成空假函数（保护其他测试不碰真 ES）；
 # 本文件要测真实融合逻辑，在模块导入时（fixture 运行前）捕获原函数，用例内恢复。
 _REAL_HYBRID = knowledge.hybrid_search
+_REAL_KB_AVAILABLE = knowledge.kb_available  # 决策闸同理：autouse 默认放行，闸用例恢复真函数
 
 
 class _StubES:
-    """记录 delete_by_query 调用的假客户端。"""
+    """记录 delete_by_query / count 调用的假客户端。"""
 
     def __init__(self):
         self.deleted: list[dict] = []
+        self.count_calls = 0
+        self.count_value = 1
+        self.count_boom = False
 
     async def delete_by_query(self, **kwargs):
         self.deleted.append(kwargs)
+
+    async def count(self, **kwargs):
+        self.count_calls += 1
+        if self.count_boom:
+            raise ConnectionError("ES 不可用")
+        return {"count": self.count_value}
 
 
 @pytest.fixture
@@ -85,8 +97,7 @@ def test_ingest_empty_text(env):
 
 
 def _hit(doc_id: str) -> dict:
-    return {"id": doc_id, "score": 1.0, "content": f"内容-{doc_id}",
-            "source": "s.md", "seq": 0}
+    return {"id": doc_id, "score": 1.0, "content": f"内容-{doc_id}", "source": "s.md", "seq": 0}
 
 
 def test_hybrid_fusion_order_and_backfill(env, monkeypatch):
@@ -114,3 +125,59 @@ def test_hybrid_fusion_order_and_backfill(env, monkeypatch):
     assert [h["id"] for h in result] == ["b", "a", "d"]
     assert result[0]["content"] == "内容-b"  # 详情回填
     assert len(result) == 3
+
+
+# ── P4 KB 决策闸（professional_kb_decision 等价物）──────────────────
+
+
+@pytest.fixture
+def gate(env, monkeypatch):
+    """恢复真闸函数 + 清缓存（模块级缓存跨用例会串，前后都要清）。"""
+    monkeypatch.setattr(knowledge, "kb_available", _REAL_KB_AVAILABLE)
+    knowledge.invalidate_kb_gate()
+    yield env
+    knowledge.invalidate_kb_gate()
+
+
+def test_gate_switch_off_skips_es(gate, monkeypatch):
+    """开关短路：不打 ES count，直接 False。"""
+    monkeypatch.setattr(settings, "ENABLE_KB", False)
+    assert asyncio.run(knowledge.kb_available()) is False
+    assert gate["es"].count_calls == 0
+
+
+def test_gate_empty_vs_nonempty(gate):
+    """空库 False / 有货 True：缓存的是事实判断，不是开关。"""
+    gate["es"].count_value = 0
+    assert asyncio.run(knowledge.kb_available()) is False
+    knowledge.invalidate_kb_gate()
+    gate["es"].count_value = 3
+    assert asyncio.run(knowledge.kb_available()) is True
+
+
+def test_gate_es_failure_degrades(gate):
+    """count 异常 → 按不可用降级，不抛（KB 可选基建哲学）。"""
+    gate["es"].count_boom = True
+    assert asyncio.run(knowledge.kb_available()) is False
+
+
+def test_gate_ttl_cache_and_invalidate(gate):
+    """TTL 内不重复 count；主动失效后重查。"""
+    assert asyncio.run(knowledge.kb_available()) is True
+    assert asyncio.run(knowledge.kb_available()) is True
+    assert gate["es"].count_calls == 1  # 缓存命中
+
+    knowledge.invalidate_kb_gate()
+    assert asyncio.run(knowledge.kb_available()) is True
+    assert gate["es"].count_calls == 2  # 失效后重查
+
+
+def test_ingest_invalidates_gate(gate):
+    """写路径失效：空库缓存后 ingest，立即可查，不等 TTL。"""
+    gate["es"].count_value = 0
+    assert asyncio.run(knowledge.kb_available()) is False  # 缓存"空库"
+
+    asyncio.run(knowledge.ingest_text("文档内容。", "a.md"))
+    gate["es"].count_value = 1
+    assert asyncio.run(knowledge.kb_available()) is True
+    assert gate["es"].count_calls == 2

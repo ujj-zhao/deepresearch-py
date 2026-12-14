@@ -4,7 +4,12 @@ import pytest
 
 from deepresearch.domain.plan import ResearchPlan, ResearchStep
 from deepresearch.graph.build import _ROUTE
-from deepresearch.graph.edges import after_planner, after_researcher
+from deepresearch.graph.edges import (
+    after_coordinator,
+    after_planner,
+    after_quality_check,
+    after_researcher,
+)
 
 
 def _plan(statuses: list[str], enough: bool = False) -> ResearchPlan:
@@ -68,3 +73,41 @@ def test_router_returns_are_registered_paths():
     for router in (after_planner, after_researcher):
         for plan in (_plan([]), _plan(["pending"]), _plan(["completed"], enough=True), None):
             assert router(_state(plan)) in _ROUTE
+
+
+# ── coordinator 出口（P4 意图分诊）──────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("intent", "expected"),
+    [("chat", "end"), ("research", "planner"), (None, "planner")],
+)
+def test_after_coordinator(intent, expected):
+    state = {} if intent is None else {"intent": intent}
+    assert after_coordinator(state) == expected
+
+
+def test_coordinator_missing_intent_fail_open():
+    """intent 缺席（节点降级/异常路径）→ planner 放行，绝不把用户拦在图外。"""
+    assert after_coordinator({}) == "planner"
+
+
+def test_coordinator_returns_are_registered_paths():
+    """KeyError: 'end' 的回归位：compile 不校验路由返回值，漏键是运行时才炸。"""
+    for intent in ("chat", "research", None):
+        state = {} if intent is None else {"intent": intent}
+        assert after_coordinator(state) in _ROUTE
+
+
+# ── quality_check 出口（P4 报告级质检）──────────────────────────────
+
+
+@pytest.mark.parametrize(("passed", "expected"), [(True, "end"), (False, "researcher")])
+def test_after_quality_check(passed, expected):
+    assert after_quality_check({"quality_passed": passed}) == expected
+    assert after_quality_check({"quality_passed": passed}) in _ROUTE
+
+
+def test_quality_check_missing_flag_fail_open():
+    """键缺席（节点异常路径）→ END 放行，质检不能把报告扣在图里。"""
+    assert after_quality_check({}) == "end"
